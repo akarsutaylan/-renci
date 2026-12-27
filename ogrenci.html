@@ -1015,7 +1015,7 @@ function lessonItem(l, td){
   return `<div class="item ${cls}">
     ${dateBox(l.date)}
     <div class="body">
-      <div class="t">${l.start!=null ? fmtClock(l.start) + ' – ' + fmtClock(l.start + Math.round((+l.hours||1)*60)) : ''} <span style="color:var(--muted);font-weight:500;font-size:.85rem">· ${(+l.hours).toLocaleString('tr-TR')} saat</span></div>
+      <div class="t">${l.start!=null ? fmtClock(l.start) + ' – ' + fmtClock(l.start + Math.round((+l.hours||1)*60)) : ''} <span style="color:var(--muted);font-weight:500;font-size:.85rem">· ${fmtHM(l.hours)}</span></div>
       <div class="chips">${subjectChip(l.subject)}${l.status==='ertelendi'?'<span class="chip hw-bekliyor">⏳ Ertelendi</span>':''}${l.date===td?'<span class="chip badge-zero">Bugün</span>':''}</div>
       ${l.topic?`<div class="d">${esc(l.topic)}</div>`:''}
     </div>

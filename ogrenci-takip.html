@@ -1324,7 +1324,7 @@ function viewDashboard(){
     ${postponed.map(l=>`<tr>
       <td class="student-cell">${avatarHtml(l.sid,'sm')}${esc(studentName(l.sid))}</td>
       <td>${subjectChip(l.subject)}</td>
-      <td style="color:var(--muted);font-size:.85rem;white-space:nowrap">${fmtDate(l.date)} · ${l.hours} sa</td>
+      <td style="color:var(--muted);font-size:.85rem;white-space:nowrap">${fmtDate(l.date)} · ${fmtHM(l.hours)}</td>
       <td style="text-align:right;white-space:nowrap">
         <button class="btn btn-primary btn-sm" onclick="openRescheduleForm('${l.id}')">Telafi · Yeni Tarih</button>
       </td>
@@ -1340,7 +1340,7 @@ function viewDashboard(){
       ${recentLessons.map(l=>`<tr onclick="go('studentDetail','${l.sid}')" style="cursor:pointer">
         <td class="student-cell">${avatarHtml(l.sid,'sm')}${esc(studentName(l.sid))}</td>
         <td>${subjectChip(l.subject)}</td>
-        <td class="num">${l.hours} sa</td>
+        <td class="num">${fmtHM(l.hours)}</td>
         <td style="color:var(--muted);font-size:.82rem">${fmtDate(l.date)}</td>
       </tr>`).join('')}
     </tbody></table></div>` : emptyState('📚','Henüz ders yok','İlk dersi Dersler sekmesinden ekleyebilirsin.')}
@@ -1531,7 +1531,7 @@ function lessonsTable(list, showStudent=true){
     <td style="white-space:nowrap">${fmtDate(l.date)}${l.start!=null?`<span class="row-note">${fmtClock(l.start)}</span>`:''}</td>
     ${showStudent?`<td class="student-cell">${avatarHtml(l.sid,'sm')}${esc(studentName(l.sid))}</td>`:''}
     <td style="white-space:nowrap">${subjectChip(l.subject)}${l.status==='ertelendi'?' <span class="chip hw-bekliyor">⏳ Ertelendi</span>':isPlanned(l)?' <span class="chip badge-zero" title="Ders günü gelince tahakkuk eder">Planlı</span>':''}</td>
-    <td class="num">${l.hours} sa</td>
+    <td class="num">${fmtHM(l.hours)}</td>
     ${studentMode?'':`<td class="num"${l.status==='ertelendi'?' style="text-decoration:line-through;opacity:.55"':''}>${fmtTL(l.fee)}</td>
     <td>${l.status==='ertelendi'
       ? '<span style="color:var(--muted);font-size:.8rem">tahakkuk yok</span>'
@@ -1567,7 +1567,7 @@ function payBlock(sid){
       </summary>
       <div class="pr-lessons">${ls.map(l=>`<div class="pr-l">
         <span class="d">${new Date(l.date+'T12:00').toLocaleDateString('tr-TR',{day:'numeric',month:'short',weekday:'short'})}${l.start!=null?' · '+fmtClock(l.start):''}</span>${subjectChip(l.subject)}
-        <span class="h">${l.hours} sa</span><b>${fmtTL(l.fee)}</b>
+        <span class="h">${fmtHM(l.hours)}</span><b>${fmtTL(l.fee)}</b>
         <button class="pay-btn pay-no" onclick="toggleLessonPaid('${l.id}')">Al</button></div>`).join('')}</div>
     </details>`;
   }).join('');
@@ -1812,7 +1812,7 @@ function openLessonForm(id, sid){
     <div class="field"><label>Tarih</label><input id="f_date" type="date" value="${l.date||today()}"></div>
     <div class="field"><label>Başlangıç Saati</label><input id="f_start" type="time" value="${l.start!=null?fmtClock(l.start):'18:00'}" step="1800"></div>
     <div class="field"><label>Ders</label><select id="f_subject" onchange="fillTopicList()">${subjectOptions(l.subject)}</select></div>
-    <div class="field"><label>Süre (saat)</label><input id="f_hours" type="number" min="0" step="0.5" value="${l.hours??1.5}" oninput="calcFee()"></div>
+    <div class="field"><label>Süre (saat)</label><input id="f_hours" type="number" min="0" step="any" value="${l.hours??1.5}" oninput="calcFee()"></div>
     <div class="field"${studentMode?' style="display:none"':''}><label>Ücret (₺)</label><input id="f_fee" type="number" min="0" step="any" value="${l.fee??''}"></div>
     <div class="field full"><label>Konu / Not</label>
       <input id="f_topic" list="topicList" value="${esc(l.topic||'')}" placeholder="Müfredattan seç ya da serbest yaz">
@@ -1836,7 +1836,8 @@ function saveLesson(id){
   const stv = fv('f_start');
   const start = /^\d{1,2}:\d{2}/.test(stv) ? (+stv.slice(0,stv.indexOf(':')))*60 + +stv.slice(stv.indexOf(':')+1, stv.indexOf(':')+3) : 18*60;
   const data = {sid:fv('f_sid'), date:fv('f_date')||today(), subject:fv('f_subject'), hours, fee:isNaN(fee)?0:fee, topic:fv('f_topic'), start, updatedAt:Date.now()};
-  if(id){ Object.assign(state.lessons.find(x=>x.id===id), data); toast('Ders güncellendi'); }
+  if(id){ const l = state.lessons.find(x=>x.id===id), o = {...l}; Object.assign(l, data); toast('Ders güncellendi');
+    if(o.date!==l.date || o.start!==l.start || o.hours!==l.hours || o.sid!==l.sid) gcalWarnEdit(l); }
   else { state.lessons.push({id:uid(), ...data}); toast('Ders eklendi'); }
   save(); closeModal(); render();
 }
@@ -2023,6 +2024,7 @@ function saveReschedule(id){
   const old = l.date; l.date = date; delete l.status;
   save(); closeModal(); render();
   toast(`Ders ${fmtDate(old)} → ${fmtDate(date)} tarihine taşındı`);
+  gcalWarnEdit(l);
 }
 function shiftDate(ds, days){
   const d = new Date(ds + 'T12:00'); d.setDate(d.getDate() + days);
@@ -2032,7 +2034,7 @@ function shiftDate(ds, days){
    Korunan dersler silinmez: ödemesi alınmış, konusu girilmiş ya da ertelenip yeni tarih bekleyen dersler.
    Kopyalama haftadaki diğer dersleri geçen haftanınkilerle DEĞİŞTİRİR (üstüne eklemez); korunan bir dersle
    saati çakışan ders kopyalanmaz. Son işlem birkaç dakika "Geri Al" ile geri alınabilir. */
-const lessonKept = l => !!l.paid || !!String(l.topic||'').trim() || l.status==='ertelendi';
+const lessonKept = l => !!l.gid || !!l.paid || !!String(l.topic||'').trim() || l.status==='ertelendi';
 const lessonEnd = l => (+l.start||0) + Math.round((+l.hours||1)*60);
 let _calUndo = null; // {week, lessons:[o haftanın silinen dersleri], added:[eklenen id'ler], label, at}
 function calUndoable(){ const dates = calWeekDates(); return _calUndo && _calUndo.week===dates[0] && Date.now()-_calUndo.at < 10*60000; }
@@ -2047,14 +2049,14 @@ function undoCalWeek(){
   const label = _calUndo.label; _calUndo = null;
   save(); render(); toast(`${label} geri alındı`);
 }
-function keptNote(n){ return n ? ` ${n} ders korundu (ödemesi alınmış, konusu girilmiş ya da ertelenmiş).` : ''; }
+function keptNote(n){ return n ? ` ${n} ders korundu (Google Takvim'den gelen, ödemesi alınmış, konusu girilmiş ya da ertelenmiş).` : ''; }
 function clearWeek(){
   const dates = calWeekDates();
   const inWeek = state.lessons.filter(l=>dates.includes(l.date));
   const del = inWeek.filter(l=>!lessonKept(l)), kept = inWeek.length - del.length;
   if(!inWeek.length){ toast('Bu haftada ders yok'); return; }
   if(!del.length){ toast('Silinecek ders yok —' + keptNote(kept)); return; }
-  if(!confirm(`${fmtDate(dates[0])} – ${fmtDate(dates[6])} haftasındaki ${del.length} ders silinsin mi?${kept ? `\n\n${kept} ders korunacak (ödemesi alınmış, konusu girilmiş ya da ertelenmiş).` : ''}`)) return;
+  if(!confirm(`${fmtDate(dates[0])} – ${fmtDate(dates[6])} haftasındaki ${del.length} ders silinsin mi?${kept ? `\n\n${kept} ders korunacak (Google Takvim'den gelen, ödemesi alınmış, konusu girilmiş ya da ertelenmiş).` : ''}`)) return;
   calRemember(dates, 'Temizleme', del);
   const ids = new Set(del.map(l=>l.id));
   state.lessons = state.lessons.filter(l=>!ids.has(l.id));
@@ -2063,12 +2065,13 @@ function clearWeek(){
 }
 /* Geçen haftanın derslerini görüntülenen haftaya kopyala (bu haftadakilerin yerine) */
 function copyPrevWeek(){
+  if(gcalOn() && !confirm('Dersler Google Takvim\'den geliyor. Kopyalanan ama takvimde olmayan dersleri de öğrenciler görür. Yine de kopyalansın mı?')) return;
   const cur = calWeekDates();
   const prevLessons = state.lessons.filter(l=>l.date && cur.includes(shiftDate(l.date, 7)) && student(l.sid));
   if(!prevLessons.length){ toast('Geçen haftada kopyalanacak ders yok'); return; }
   const inWeek = state.lessons.filter(l=>cur.includes(l.date));
   const del = inWeek.filter(l=>!lessonKept(l)), kept = inWeek.filter(lessonKept);
-  if(inWeek.length && !confirm(`Bu haftadaki ${del.length} ders silinip yerine geçen haftanın ${prevLessons.length} dersi konacak.${kept.length ? `\n\n${kept.length} ders korunacak (ödemesi alınmış, konusu girilmiş ya da ertelenmiş); onlarla saati çakışan dersler kopyalanmaz.` : ''}\n\nDevam edilsin mi?`)) return;
+  if(inWeek.length && !confirm(`Bu haftadaki ${del.length} ders silinip yerine geçen haftanın ${prevLessons.length} dersi konacak.${kept.length ? `\n\n${kept.length} ders korunacak (Google Takvim'den gelen, ödemesi alınmış, konusu girilmiş ya da ertelenmiş); onlarla saati çakışan dersler kopyalanmaz.` : ''}\n\nDevam edilsin mi?`)) return;
   calRemember(cur, 'Kopyalama', del);
   const ids = new Set(del.map(l=>l.id));
   state.lessons = state.lessons.filter(l=>!ids.has(l.id));
@@ -2423,6 +2426,7 @@ function viewSchedule(){
     <div class="cal-actions">
       <div class="cal-grp">
       <button class="btn btn-ghost btn-sm" onclick="openColorsModal()" title="Öğrenci ve ders renklerini değiştir">Renkler</button>
+      ${studentMode ? '' : gcalBtnHtml()}
       ${calUndoable() ? `<button class="btn btn-ghost btn-sm" onclick="undoCalWeek()" title="Son işlemden önceki haline döndür">↶ ${esc(_calUndo.label)} Geri Al</button>` : ''}
       <button class="btn btn-ghost btn-sm" onclick="copyPrevWeek()" title="Bu haftadaki dersleri geçen haftanınkilerle değiştirir (aynı gün ve saatler)">Geçen Haftayı Kopyala</button>
       <button class="btn btn-ghost btn-sm" onclick="clearWeek()" title="Bu haftadaki dersleri siler; ödemesi alınmış, konusu girilmiş ya da ertelenmiş dersler kalır">Haftayı Temizle</button>
@@ -2516,7 +2520,8 @@ function calPointerMove(ev){
 function calPointerUp(){
   document.removeEventListener('pointermove', calPointerMove);
   document.removeEventListener('pointerup', calPointerUp);
-  if(calDrag){ calDrag = null; save(); render(); }
+  if(calDrag){ const l = state.lessons.find(x=>x.id===calDrag.id), o = calDrag.orig; calDrag = null; save(); render();
+    if(l && (l.start!==o.start || l.date!==o.date || lessonDur(l)!==o.dur)) gcalWarnEdit(l); }
 }
 
 /* ================= ÖDEME PLANIM (kişisel — öğrenci modunda gizli) ================= */
@@ -4925,6 +4930,317 @@ function copyText(t){
     ()=>toast('Kopyalandı'),
     ()=>{ prompt('Kopyala:', t); });
 }
+
+/* ================= GOOGLE TAKVİM → PANEL (tek yönlü senkron) =================
+   Google hesabında çalışan küçük bir Apps Script, takvimdeki "Ders: Ad" etkinliklerini
+   (yalnızca başlık, tarih, saat, süre) gizli anahtarlı bir adresten verir. Panel bunu okur ve ders
+   kayıtlarına işler; öğrenci sayfaları her zamanki yolla güncellenir. Google'a hiçbir şey yazılmaz.
+   Ayar state.gcal içindedir (diğer cihazlara da gider): {key, url, since, map:{ad: öğrenci id | '-'}} */
+const GCAL_AT = 'ogrenciTakipGcalAt';
+const GCAL_EVERY = 5*60000;
+const gc = {feed:null, busy:false, err:'', lastTry:0, hold:'', told:''};
+const gcalOn = () => !!(state.gcal && state.gcal.url && state.gcal.since);
+const gcalNorm = t => String(t||'').toLocaleLowerCase('tr').normalize('NFC').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+
+/* "Ders: Nisa", "Ders: Nisa (Fizik)", "Ders - Nisa Yılmaz", "Nisa dersi" → {name, subject} */
+function gcalParse(title){
+  const t = String(title||'').trim();
+  if(/^(yol|son\s+\d+|hat[ıi]rlatma)/i.test(t)) return null;
+  let m = t.match(/^(?:özel\s+)?ders[iİ]?\s*[:\-–—]\s*(.+)$/i), rest = m ? m[1] : '';
+  if(!rest){ m = t.match(/^(.+?)\s+(?:özel\s+)?ders[iİ]?$/i); rest = m ? m[1] : ''; }
+  if(!rest) return null;
+  let subject = '';
+  const words = rest.split(/[\s()\[\],·|\/–—-]+/).filter(Boolean).filter(w=>{
+    const s = SUBJECTS.find(x=>gcalNorm(x.n)===gcalNorm(w));
+    if(s && !subject){ subject = s.n; return false; }
+    return true;
+  });
+  const name = words.join(' ').replace(/['’]\p{L}+$/u,'');
+  return name ? {name, subject} : null;
+}
+/* Ad → öğrenci: önce elle yapılan eşleştirme, sonra tam ad, sonra adın kelimeleri. Birden çok aday varsa sorar. */
+function gcalMatch(name){
+  const n = gcalNorm(name), man = ((state.gcal||{}).map||{})[n];
+  if(man==='-') return {ignore:true};
+  if(man && student(man)) return {sid:man};
+  const full = state.students.filter(s=>gcalNorm(s.name)===n);
+  if(full.length===1) return {sid:full[0].id};
+  const w = n.split(' ');
+  const c = state.students.filter(s=>{ const t = gcalNorm(s.name).split(' '); return w.every(x=>t.includes(x)); });
+  return c.length===1 ? {sid:c[0].id} : {cands:c.map(s=>s.id)};
+}
+/* Ücret yarım saate yuvarlanmış süreden hesaplanır (80 dk → 1,5 saat); gösterilen süre takvimdekidir */
+const gcalBillH = h => Math.max(0.5, Math.round((+h||0)*2)/2);
+function gcalFee(sid, h){ const s = student(sid); return Math.round(gcalBillH(h) * (s ? (+s.rate||0) : 0)); }
+function gcalEnded(date, endMin){
+  const n = new Date(), t = today();
+  return date < t || (date===t && endMin <= n.getHours()*60 + n.getMinutes());
+}
+/* Yapılacakları hesaplar, hiçbir şeyi değiştirmez */
+function gcalPlan(feed, since){
+  const plan = {add:[], upd:[], link:[], del:[], left:[], unknown:[], seen:0};
+  const unk = {}, evs = [], present = new Set();
+  for(const e of feed.events){
+    if(e.d < since) { present.add(e.id); continue; }
+    const p = gcalParse(e.t); if(!p) continue;
+    const m = gcalMatch(p.name);
+    if(m.ignore) continue;
+    present.add(e.id);
+    if(!m.sid){
+      const k = gcalNorm(p.name);
+      if(!unk[k]){ unk[k] = {key:k, name:p.name, n:0, cands:m.cands||[]}; plan.unknown.push(unk[k]); }
+      unk[k].n++; continue;
+    }
+    evs.push({gid:e.id, sid:m.sid, subject:p.subject, date:e.d, start:+e.s, hours:Math.round(+e.m/60*100)/100, sig:`${e.d}|${e.s}|${e.m}`});
+  }
+  plan.seen = evs.length;
+  const used = new Set(), byGid = new Map(state.lessons.filter(l=>l.gid).map(l=>[l.gid,l]));
+  const pairs = [], rest = [];
+  for(const e of evs){
+    const l = byGid.get(e.gid);
+    if(l && !used.has(l.id)){ used.add(l.id); pairs.push([l,e]); } else rest.push(e);
+  }
+  /* Panelde elle girilmiş aynı günkü ders varsa yenisini açma, ona bağlan.
+     Tekrarlayan etkinliğin tek bir günü taşındıysa kimliği değişir; aynı seriden boşta kalan dersi kullan. */
+  const free = l => !used.has(l.id) && isActive(l) && (!l.gid || !present.has(l.gid));
+  for(const e of rest){
+    const base = e.gid.split('|')[0];
+    const near = (a,b)=>Math.abs((a.start||0)-e.start)-Math.abs((b.start||0)-e.start);
+    let l = state.lessons.filter(l=>l.sid===e.sid && l.date===e.date && free(l)).sort(near)[0];
+    if(!l) l = state.lessons.filter(l=>l.gid && l.sid===e.sid && l.gid.split('|')[0]===base && free(l) && Math.abs(daysDiff(l.date,e.date))<=6)
+      .sort((a,b)=>Math.abs(daysDiff(a.date,e.date))-Math.abs(daysDiff(b.date,e.date)))[0];
+    if(l){ used.add(l.id); pairs.push([l,e]); } else plan.add.push(e);
+  }
+  for(const [l,e] of pairs){
+    const same = l.sid===e.sid && l.date===e.date && +l.start===e.start && (l.paid || Math.abs((+l.hours||0)-e.hours)<0.01) && (!e.subject || e.subject===l.subject);
+    // Bitmiş derste paneldeki düzeltmen kalır; yalnızca takvimdeki etkinlik sonradan değiştiyse uygulanır
+    const frozen = l.gid===e.gid && l.gsig===e.sig && gcalEnded(l.date, lessonEnd(l));
+    if(!same && !frozen) plan.upd.push({l, e});
+    else if(l.gid!==e.gid || l.gsig!==e.sig) plan.link.push({l, e});
+  }
+  for(const l of state.lessons){
+    if(used.has(l.id) || !isActive(l) || l.date < since || l.date > feed.to) continue;
+    if(l.gid && present.has(l.gid)) continue;            // etkinlik duruyor, adı henüz eşleşmedi
+    const kept = !!l.paid || !!String(l.topic||'').trim(), ended = gcalEnded(l.date, lessonEnd(l));
+    if(l.gid && !kept && !ended) plan.del.push(l);
+    else if(!l.paid && !(kept && ended)) plan.left.push(l);
+  }
+  return plan;
+}
+/* Kimlik etkinlikten türetilir: iki cihaz aynı anda eşitlese bile ders iki kez oluşmaz */
+const gcalLid = gid => 'g' + gid.replace(/[^A-Za-z0-9]+/g,'_');
+function gcalApply(plan){
+  const now = Date.now();
+  for(const {l,e} of plan.upd){
+    if(!l.paid){
+      if(l.sid!==e.sid || gcalBillH(l.hours)!==gcalBillH(e.hours)) l.fee = gcalFee(e.sid, e.hours);
+      l.sid = e.sid; l.hours = e.hours;
+    }
+    l.date = e.date; l.start = e.start; if(e.subject) l.subject = e.subject;
+    l.gid = e.gid; l.gsig = e.sig; l.updatedAt = now;
+  }
+  for(const {l,e} of plan.link){ l.gid = e.gid; l.gsig = e.sig; }
+  for(const e of plan.add){
+    let id = gcalLid(e.gid); if(state.lessons.some(l=>l.id===id)) id = uid();
+    state.lessons.push({id, sid:e.sid, date:e.date, subject:e.subject||lastSubject(e.sid), hours:e.hours,
+      fee:gcalFee(e.sid,e.hours), topic:'', start:e.start, gid:e.gid, gsig:e.sig, updatedAt:now});
+  }
+  if(plan.del.length){ const ids = new Set(plan.del.map(l=>l.id)); state.lessons = state.lessons.filter(l=>!ids.has(l.id)); }
+  const n = plan.add.length + plan.upd.length + plan.del.length;
+  if(n || plan.link.length){ save(); render(); }
+  return n;
+}
+function gcalSummary(p){
+  return [p.add.length&&`${p.add.length} ders eklendi`, p.upd.length&&`${p.upd.length} ders güncellendi`, p.del.length&&`${p.del.length} ders kaldırıldı`].filter(Boolean).join(', ');
+}
+async function gcalFetch(url, key){
+  let r;
+  try{ r = await fetch(`${url}?k=${encodeURIComponent(key)}`, {cache:'no-store'}); }
+  catch(e){ throw new Error(navigator.onLine===false ? 'İnternet bağlantısı yok' : 'Takvim adresine ulaşılamadı. Dağıtımda "Erişimi olanlar: Herkes" seçili mi?'); }
+  let j; try{ j = await r.json(); }catch(e){ throw new Error('Adres beklenen cevabı vermedi. Dağıtımda "Erişimi olanlar: Herkes" seçili mi, kod yetkilendirildi mi?'); }
+  if(!j || !j.ok || !Array.isArray(j.events)) throw new Error(j && j.error==='key' ? 'Anahtar uyuşmuyor. Kodu buradan yeniden kopyalayıp yeni sürüm olarak dağıt.' : 'Takvim okunamadı');
+  j.events = j.events.filter(e=>e && e.id && /^\d{4}-\d\d-\d\d$/.test(e.d) && +e.m>0 && +e.s>=0);
+  return j;
+}
+/* Ekranda form ya da sürükleme varken, ya da buluttaki güncel panel henüz görülmemişken yazma */
+const gcalReady = () => !!fb.user && _panelSeen && !_panelPending && !calDrag;
+async function gcalSync(manual){
+  if(!gcalOn() || gc.busy) return;
+  if(!gcalReady()){ if(manual) toast('Önce Bulut bağlantısı kurulmalı'); return; }
+  if(!manual && formOpen()) return;
+  gc.busy = true; gc.lastTry = Date.now();
+  try{
+    const feed = await gcalFetch(state.gcal.url, state.gcal.key);
+    gc.feed = feed; gc.err = '';
+    if(!gcalOn() || !gcalReady() || (!manual && formOpen())){ gc.lastTry = 0; return; }
+    const plan = gcalPlan(feed, state.gcal.since);
+    // Takvim bir anda boşalmış görünüyorsa öğrencilerin programını silme, önce sor
+    gc.hold = plan.del.length >= 3 && !plan.seen ? `Takvimde hiç ders görünmüyor ama panelde takvimden gelen ${plan.del.length} ders var; hiçbiri silinmedi.` : '';
+    if(gc.hold) plan.del = [];
+    const n = gcalApply(plan);
+    try{ localStorage.setItem(GCAL_AT, String(Date.now())); }catch(e){}
+    const u = plan.unknown.map(x=>x.name).join(', ');
+    if(n) toast('Google Takvim: ' + gcalSummary(plan));
+    else if(u && u!==gc.told) toast(`Google Takvim: "${u}" hangi öğrenci? Takvim sayfasından seç`);
+    else if(manual) toast('Google Takvim ile aynı');
+    gc.told = u;
+  }catch(e){ gc.err = e.message; if(manual) toast(e.message); }
+  finally{ gc.busy = false; gcalBtnRefresh(); if(manual && document.getElementById('gcBody')) openGcalForm(); }
+}
+function gcalUnknownN(){ return gc.feed && gcalOn() ? gcalPlan(gc.feed, state.gcal.since).unknown.length : 0; }
+function gcalBtnHtml(){
+  const n = gcalUnknownN();
+  const t = !gcalOn() ? 'Google Takvim' : (gc.err || gc.hold) ? 'Google Takvim: hata' : n ? `Google Takvim: ${n} ad eşleşmedi` : 'Google Takvim ✓';
+  return `<button class="btn btn-ghost btn-sm" id="gcBtn" onclick="openGcalForm()" ${gc.err||gc.hold||n?'style="color:var(--amber)"':''} title="${esc(gc.err||gc.hold||'Dersleri Google Takvim\'den al')}">${esc(t)}</button>`;
+}
+function gcalBtnRefresh(){ const b = document.getElementById('gcBtn'); if(b) b.outerHTML = gcalBtnHtml(); }
+/* Takvimden gelen ders panelde değiştirilince: bir sonraki eşitlemede takvimdeki hali geri gelir */
+function gcalWarnEdit(l){ if(gcalOn() && l && l.gid && !gcalEnded(l.date, lessonEnd(l))) setTimeout(()=>toast('Bu ders Google Takvim\'den geliyor. Saati orada değiştir, yoksa eski haline döner.'), 60); }
+
+function gcalScript(key){
+  return `// Öğrenci Takip: Google Takvim'deki dersleri panele verir (salt okunur).
+const KEY = '${key}';
+
+function doGet(e) {
+  const out = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+  if (!e || !e.parameter || e.parameter.k !== KEY) return out({ok: false, error: 'key'});
+  const tz = 'Europe/Istanbul', day = 86400000, now = Date.now();
+  const f = (d, p) => Utilities.formatDate(d, tz, p);
+  const from = new Date(now - 30 * day), to = new Date(now + 90 * day);
+  const events = CalendarApp.getDefaultCalendar().getEvents(from, to)
+    .filter(ev => !ev.isAllDayEvent() && /(^|\\s)ders[iİ]?(\\s|:|-|$)/i.test(ev.getTitle()))
+    .map(ev => {
+      const s = ev.getStartTime(), d = f(s, 'yyyy-MM-dd');
+      return {
+        id: ev.getId() + (ev.isRecurringEvent() ? '|' + d : ''),
+        t: ev.getTitle(), d: d,
+        s: Number(f(s, 'H')) * 60 + Number(f(s, 'm')),
+        m: Math.round((ev.getEndTime() - s) / 60000)
+      };
+    });
+  return out({ok: true, from: f(from, 'yyyy-MM-dd'), to: f(to, 'yyyy-MM-dd'), events: events});
+}
+
+// Bir kez "Çalıştır": takvim iznini ister, günlükte bulunan ders sayısını yazar.
+function izinVer() {
+  const r = JSON.parse(doGet({parameter: {k: KEY}}).getContent());
+  console.log(r.events.length + ' ders bulundu');
+}
+`;
+}
+function gcalKey(){
+  if(!state.gcal) state.gcal = {};
+  if(!state.gcal.key){
+    state.gcal.key = Array.from(crypto.getRandomValues(new Uint8Array(20)), b=>b.toString(16).padStart(2,'0')).join('');
+    save();
+  }
+  return state.gcal.key;
+}
+const gcalRow = (sid, a, b) => `<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:.84rem"><span><b>${esc(sid)}</b> · ${a}</span>${b||''}</div>`;
+const gcalWhen = (d,s,h) => `${new Date(d+'T12:00').toLocaleDateString('tr-TR',{day:'numeric',month:'short',weekday:'short'})} ${fmtClock(s)}–${fmtClock(s+Math.round(h*60))}`;
+function gcalUnknownHtml(p){
+  if(!p.unknown.length) return '';
+  return `<div class="share-box"><div class="lbl">Hangi öğrenci?</div>
+    <div class="hint-text" style="margin-bottom:6px">Bir kez seçmen yeter, sonra hatırlanır.</div>
+    ${p.unknown.map((u,i)=>gcalRow(u.name, `${u.n} ders`, `<select data-gk="${esc(u.key)}" onchange="gcalSetMap(this.dataset.gk,this.value)" style="max-width:55%">
+      <option value="">Seç…</option>${state.students.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}<option value="-">Öğrencim değil, yok say</option></select>`)).join('')}</div>`;
+}
+function gcalLeftHtml(p){
+  if(!p.left.length) return '';
+  const l = [...p.left].sort((a,b)=>a.date.localeCompare(b.date)||(a.start||0)-(b.start||0));
+  return `<div class="share-box"><div class="lbl">Panelde var, takvimde yok</div>
+    <div class="hint-text" style="margin-bottom:6px">Öğrenciler bunları görmeye devam eder. Geçerli değilse sil.</div>
+    ${l.map(x=>gcalRow(studentName(x.sid), gcalWhen(x.date,x.start||0,x.hours), `<button class="btn btn-ghost btn-sm" onclick="gcalDelLeft('${x.id}')">Sil</button>`)).join('')}
+    ${l.length>1?`<div class="share-row"><button class="btn btn-ghost btn-sm" onclick="gcalDelLeft()">Hepsini sil (${l.length})</button></div>`:''}</div>`;
+}
+function openGcalForm(){
+  const g = state.gcal || {};
+  if(gcalOn()){
+    const p = gc.feed ? gcalPlan(gc.feed, g.since) : null, at = +localStorage.getItem(GCAL_AT) || 0;
+    const maps = Object.entries(g.map||{});
+    openModal(`<h3>Google Takvim</h3><div id="gcBody">
+      <p class="hint-text" style="margin:-8px 0 14px">Panel açıkken dersler 5 dakikada bir takvimden alınır. Saat değişikliğini Google Takvim'de yap.${at?` Bu cihazda son eşitleme: ${fmtAgo(at)}.`:''}</p>
+      ${gc.err?`<p style="color:var(--red);font-size:.84rem;margin-bottom:12px">${esc(gc.err)}</p>`:''}
+      ${gc.hold?`<p style="color:var(--amber);font-size:.84rem;margin-bottom:12px">${esc(gc.hold)}</p>`:''}
+      ${p ? gcalUnknownHtml(p) + gcalLeftHtml(p) : ''}
+      ${maps.length?`<div class="share-box"><div class="lbl">Elle eşleştirilen adlar</div>${maps.map(([k,v])=>gcalRow(k, v==='-'?'yok sayılıyor':esc(studentName(v)), `<button class="btn btn-ghost btn-sm" data-gk="${esc(k)}" onclick="gcalSetMap(this.dataset.gk,'')">Kaldır</button>`)).join('')}</div>`:''}
+      </div><div class="modal-actions">
+      <button class="btn btn-ghost" onclick="gcalOff()">Bağlantıyı Kes</button>
+      <button class="btn btn-ghost" onclick="closeModal()">Kapat</button>
+      <button class="btn btn-primary" onclick="gcalSync(true)">Şimdi Eşitle</button></div>`);
+    return;
+  }
+  openModal(`<h3>Google Takvim'i Bağla</h3>
+  <p class="hint-text" style="margin:-8px 0 14px">Takvimindeki <b>Ders: Ad</b> etkinlikleri ders kaydı olur. Yalnızca başlık, tarih ve süre okunur; açıklamalar ve diğer etkinlikler gelmez, Google'a bir şey yazılmaz.</p>
+  <ol style="font-size:.85rem;line-height:1.65;padding-left:18px;margin-bottom:12px">
+    <li><button class="btn btn-ghost btn-sm" onclick="copyText(gcalScript(gcalKey()))">Kodu Kopyala</button></li>
+    <li>Takviminin olduğu Google hesabıyla <a href="https://script.google.com/create" target="_blank" rel="noopener">script.google.com</a>'da yeni proje aç, içindekini silip kodu yapıştır, kaydet.</li>
+    <li>Üstteki listeden <b>izinVer</b>'i seçip <b>Çalıştır</b>'a bas ve takvim iznini ver.</li>
+    <li><b>Dağıt → Yeni dağıtım → Web uygulaması</b>. Yürüten: <b>Ben</b>. Erişimi olanlar: <b>Herkes</b>. Dağıt.</li>
+    <li>Çıkan <b>/exec</b> ile biten adresi buraya yapıştır.</li>
+  </ol>
+  <div class="field"><label>Web uygulaması adresi</label><input id="gc_url" value="${esc(g.url||'')}" placeholder="https://script.google.com/macros/s/…/exec"></div>
+  <div class="pub-status" id="gcStatus"></div>
+  <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Vazgeç</button>
+    <button class="btn btn-primary" onclick="gcalPreview()">Kontrol Et</button></div>`);
+}
+async function gcalPreview(){
+  const url = fv('gc_url').split('?')[0], st = document.getElementById('gcStatus');
+  if(!/^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros(\/u\/\d+)?)\/s\/[\w-]+\/exec$/.test(url)){ toast('Adres script.google.com ile başlayıp /exec ile bitmeli'); return; }
+  if(!gcalReady()){ toast('Önce Bulut penceresinden giriş yap'); return; }
+  st.textContent = 'Takvim okunuyor…';
+  try{ gc.feed = await gcalFetch(url, gcalKey()); }
+  catch(e){ if(document.getElementById('gcStatus')) st.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`; return; }
+  if(!document.getElementById('gcStatus')) return;        // pencere bu arada kapatıldı
+  gc.url = url; gcalShowPreview();
+}
+/* İlk bağlanış: ne olacağını göster, onaydan önce hiçbir dersi değiştirme */
+function gcalShowPreview(){
+  const p = gcalPlan(gc.feed, today());
+  const add = p.add.map(e=>gcalRow(studentName(e.sid), gcalWhen(e.date,e.start,e.hours))).join('');
+  const upd = p.upd.map(({l,e})=>gcalRow(studentName(e.sid), `${gcalWhen(l.date,l.start||0,l.hours)} → <b>${gcalWhen(e.date,e.start,e.hours)}</b>`)).join('');
+  openModal(`<h3>Takvimden Gelecekler</h3>
+  <p class="hint-text" style="margin:-8px 0 14px">Bugünden itibaren ${p.seen} ders bulundu, ${p.link.length} tanesi panelde zaten aynı. Onaylayana kadar bir şey değişmez.</p>
+  ${gcalUnknownHtml(p)}
+  ${add?`<div class="share-box"><div class="lbl">Eklenecek (${p.add.length})</div>${add}</div>`:''}
+  ${upd?`<div class="share-box"><div class="lbl">Değişecek (${p.upd.length})</div>${upd}</div>`:''}
+  ${p.left.length?`<p class="hint-text">Panelde olup takvimde olmayan ${p.left.length} ders var. Bağlandıktan sonra listeleyeceğim, silinecekleri sen seçersin.</p>`:''}
+  <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Vazgeç</button>
+    <button class="btn btn-primary" onclick="gcalConnect()">Bağla ve Uygula</button></div>`);
+}
+function gcalConnect(){
+  if(!gcalReady()){ toast('Bulut bağlantısı hazır değil, birazdan tekrar dene'); return; }
+  state.gcal = {...state.gcal, url:gc.url, since:today()};
+  const p = gcalPlan(gc.feed, state.gcal.since);
+  gcalApply(p); save(); gc.lastTry = Date.now();
+  try{ localStorage.setItem(GCAL_AT, String(Date.now())); }catch(e){}
+  render(); toast('Google Takvim bağlandı' + (gcalSummary(p) ? ': ' + gcalSummary(p) : ''));
+  if(p.left.length || p.unknown.length) openGcalForm(); else closeModal();
+}
+function gcalSetMap(key, sid){
+  const m = {...((state.gcal||{}).map||{})};
+  if(sid) m[key] = sid; else delete m[key];
+  state.gcal = {...state.gcal, map:m}; save();
+  if(!gcalOn()){ gcalShowPreview(); return; }
+  if(gc.feed && gcalReady()) gcalApply(gcalPlan(gc.feed, state.gcal.since));
+  render(); openGcalForm();
+}
+function gcalDelLeft(id){
+  const list = gcalPlan(gc.feed, state.gcal.since).left.filter(l=>!id || l.id===id);
+  if(!list.length) return;
+  if(!confirm(id ? `${studentName(list[0].sid)} · ${gcalWhen(list[0].date,list[0].start||0,list[0].hours)} dersi silinsin mi?` : `Takvimde olmayan ${list.length} ders panelden silinsin mi?`)) return;
+  const ids = new Set(list.map(l=>l.id));
+  state.lessons = state.lessons.filter(l=>!ids.has(l.id));
+  save(); render(); openGcalForm(); toast(`${list.length} ders silindi`);
+}
+function gcalOff(){
+  if(!confirm('Google Takvim bağlantısı kesilsin mi? Panele gelmiş dersler kalır, artık güncellenmez.')) return;
+  state.lessons.forEach(l=>{ delete l.gid; delete l.gsig; });
+  state.gcal = {key:state.gcal.key, map:state.gcal.map||{}}; gc.feed = null; gc.err = gc.hold = '';
+  save(); render(); closeModal(); toast('Bağlantı kesildi');
+}
+setInterval(()=>{ if(document.visibilityState==='visible' && gcalOn() && Date.now()-gc.lastTry > GCAL_EVERY) gcalSync(); }, 4000);
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && Date.now()-gc.lastTry > 60000) gc.lastTry = 0; });
 
 /* ================= TEMA ================= */
 const THEME_KEY = 'ogrenciTakipTema';
